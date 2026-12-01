@@ -181,8 +181,21 @@ func getKrbClient(logger *logrus.Logger, servicePrincipalName string, quiet bool
 		return nil, fmt.Errorf("failed to clean kerberos cache path: %v", err)
 	}
 
+	// gokrb5 cannot read KCM directly. Export the selected KCM cache to a
+	// private, temporary FILE cache and remove it after gokrb5 loads it.
+	if cacheType == proto.KrbCacheType_KCM {
+		cachePath, cleanup, err := util.ExportKCMCache(cacheLocation)
+		if err != nil {
+			return nil, fmt.Errorf("failed to export KCM credentials: %w", err)
+		}
+		defer cleanup()
+
+		cacheType = proto.KrbCacheType_FILE
+		cleanCachePath = cachePath
+	}
+
 	// warn about unsupported cache types
-	if !(cacheType == proto.KrbCacheType_KRB_NONE || cacheType == proto.KrbCacheType_FILE || cacheType == proto.KrbCacheType_DIR) {
+	if !(cacheType == proto.KrbCacheType_KRB_NONE || cacheType == proto.KrbCacheType_FILE || cacheType == proto.KrbCacheType_DIR || cacheType == proto.KrbCacheType_KCM) {
 		if !quiet {
 			logger.Warnf("kerberos cache type not supported: %s", cacheType)
 		}
